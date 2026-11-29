@@ -109,6 +109,9 @@ From the repository root, run tests with:
     # Focus a Django test module
     ./runtests openwisp_notifications.tests.test_notifications
 
+    # Focus a websocket test
+    ./runtests openwisp_notifications.tests.test_websockets.TestNotificationSockets.test_new_notification_created
+
     # Exclude production-incompatible tests
     ./runtests.py --exclude skip_prod
 
