@@ -58,15 +58,17 @@ def run_focused_tests(arguments):
 def run_full_suite():
     """Run the CI coverage configurations using this entry point."""
     command = ["coverage", "run", "./runtests", "--suite"]
+    default_env = os.environ.copy()
+    default_env.pop("SAMPLE_APP", None)
     subprocess.run(["coverage", "erase"], check=True)
     subprocess.run(
         command + ["--parallel", "--exclude-tag=selenium_tests"],
         env={**os.environ, "SAMPLE_APP": "1"},
         check=True,
     )
-    result = subprocess.run(command + ["--parallel"])
+    result = subprocess.run(command + ["--parallel"], env=default_env)
     if result.returncode:
-        subprocess.run(command, check=True)
+        subprocess.run(command, env=default_env, check=True)
     subprocess.run(["coverage", "combine"], check=True)
     subprocess.run(["coverage", "xml"], check=True)
 
