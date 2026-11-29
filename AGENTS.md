@@ -52,7 +52,7 @@ If instructions conflict, repository config and CI workflows win first, official
 
 ## Development Rules
 
-- `tests/openwisp2/` is the Django test project used by `runtests.py`.
+- `tests/openwisp2/` is the Django test project used by `runtests`.
 - Follow the DRY principle: do not duplicate information or code across files.
 - Respect module boundaries and encapsulation. The module that owns a model, stored state, lifecycle, or domain invariant must expose the cohesive public operation that reads or changes it. Integrations must use that operation, not write its fields, coordinate multi-step changes to its internal state, or depend on its storage representation. Prefer behavior-oriented public APIs over setters for internal flags. When an integration needs a missing capability, add it to the owning module with invariant tests, then call it from the integration.
 - Place imports at the top of the file. Only defer imports when necessary (for example, Django model imports inside functions or methods where the app registry is not yet ready).

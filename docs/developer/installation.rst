@@ -113,10 +113,10 @@ From the repository root, run tests with:
     ./runtests openwisp_notifications.tests.test_websockets.TestNotificationSockets.test_new_notification_created
 
     # Exclude production-incompatible tests
-    ./runtests.py --exclude skip_prod
+    ./runtests --suite --exclude skip_prod
 
     # Run the sample app tests
-    SAMPLE_APP=1 ./runtests.py
+    SAMPLE_APP=1 ./runtests --suite
 
 The full suite also runs the sample app in ``/tests/openwisp2/`` to test
 extensibility. For more information, read the following section.
