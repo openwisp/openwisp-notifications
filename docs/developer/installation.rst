@@ -99,24 +99,27 @@ Launch development server:
 
 You can access the admin interface at ``http://127.0.0.1:8000/admin/``.
 
-Run tests with:
+From the repository root, run tests with:
 
 .. code-block:: shell
 
-    # standard tests
-    ./runtests.py
+    # Full CI coverage suite, including the sample app and websocket tests
+    ./runtests
 
-    # If you running tests on PROD environment
-    ./runtests.py --exclude skip_prod
+    # Focus a Django test module
+    ./runtests openwisp_notifications.tests.test_notifications
 
-    # tests for the sample app
-    SAMPLE_APP=1 ./runtests.py
+    # Focus a websocket test
+    ./runtests openwisp_notifications.tests.test_websockets.TestNotificationSockets.test_new_notification_created
 
-When running the last line of the previous example, the environment
-variable ``SAMPLE_APP`` activates the sample app in ``/tests/openwisp2/``
-which is a simple django app that extends ``openwisp-notifications`` with
-the sole purpose of testing its extensibility, for more information
-regarding this concept, read the following section.
+    # Exclude production-incompatible tests
+    ./runtests --suite --exclude skip_prod
+
+    # Run the sample app tests
+    SAMPLE_APP=1 ./runtests --suite
+
+The full suite also runs the sample app in ``/tests/openwisp2/`` to test
+extensibility. For more information, read the following section.
 
 Run quality assurance tests with:
 
