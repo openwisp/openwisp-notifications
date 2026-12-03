@@ -2200,6 +2200,64 @@ class TestTransactionNotifications(
         self.assertEqual(
             Notification.objects.filter(recipient__isnull=True).count(), 501
         )
-        tasks.delete_old_notifications(90)
+        queryset_class = type(Notification.objects.all())
+        delete = queryset_class.delete
+        batch_sizes = []
+
+        def record_delete(queryset):
+            total, counts = delete(queryset)
+            if count := counts.get(Notification._meta.label):
+                batch_sizes.append(count)
+            return total, counts
+
+        with patch.object(
+            queryset_class, "delete", autospec=True, side_effect=record_delete
+        ):
+            tasks.delete_old_notifications(90)
+        self.assertEqual(batch_sizes, [500, 1])
         self.assertQuerySetEqual(Notification.objects.all(), [keep])
         update_widget.assert_not_called()
+
+    def test_bulk_user_delete_queues_one_cleanup(self):
+        users = [
+            self._create_user(username=f"bulk-{i}", email=f"bulk-{i}@test.com")
+            for i in range(10)
+        ]
+        user_ids = [user.pk for user in users]
+        with patch.object(
+            tasks.delete_detached_notifications, "apply_async"
+        ) as publish:
+            User.objects.filter(pk__in=user_ids).delete()
+        publish.assert_called_once_with(("default",), retry=False)
+
+    def test_cleanup_can_be_queued_after_savepoint_rollback(self):
+        user = self._create_user()
+        user_id = user.pk
+        with patch.object(
+            tasks.delete_detached_notifications, "apply_async"
+        ) as publish:
+            with transaction.atomic():
+                with transaction.atomic():
+                    user.delete()
+                    transaction.set_rollback(True)
+                User.objects.filter(pk=user_id).delete()
+                publish.assert_not_called()
+        publish.assert_called_once_with(("default",), retry=False)
+
+    @patch.object(Notification.objects, "using")
+    @patch("django.db.router.db_for_write", return_value="primary")
+    def test_retention_uses_scheduled_or_routed_database(self, db_for_write, using):
+        using.return_value = Notification.objects.all().using("default")
+        for alias in (None, "secondary"):
+            with self.subTest(alias=alias):
+                using.reset_mock()
+                if alias is None:
+                    tasks.delete_old_notifications(90)
+                    db_for_write.assert_called_with(Notification)
+                else:
+                    tasks.delete_old_notifications(90, using=alias)
+                self.assertEqual(len(using.call_args_list), 2)
+                self.assertEqual(
+                    [call.args for call in using.call_args_list],
+                    [(alias or "primary",)] * 2,
+                )

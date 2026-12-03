@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 from urllib.parse import quote
 
 from allauth.account.models import EmailAddress
@@ -8,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.signals import user_logged_in
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.db.models.signals import post_delete, post_save, pre_save
@@ -472,13 +473,19 @@ def check_email_verification(sender, user, request, **kwargs):
 
 @receiver(post_delete, sender=User, dispatch_uid="cleanup_deleted_user_notifications")
 def cleanup_deleted_user_notifications(using, **kwargs):
-    def enqueue_cleanup():
-        try:
-            tasks.delete_detached_notifications.apply_async((using,), retry=False)
-        except OperationalError:
-            # The user is already gone. Let the scheduled retention job try again.
-            logger.warning(
-                "Could not queue cleanup for detached notifications.", exc_info=True
-            )
+    # Bulk deletion sends a signal per user. Django prunes this queue on
+    # rollback, so a savepoint rollback cannot leave a stale cleanup marker.
+    for _savepoints, callback, _robust in reversed(connections[using].run_on_commit):
+        if isinstance(callback, partial) and callback.func is _enqueue_detached_cleanup:
+            return
+    transaction.on_commit(partial(_enqueue_detached_cleanup, using), using=using)
 
-    transaction.on_commit(enqueue_cleanup, using=using)
+
+def _enqueue_detached_cleanup(using):
+    try:
+        tasks.delete_detached_notifications.apply_async((using,), retry=False)
+    except OperationalError:
+        # The user is already gone. Let the scheduled retention job try again.
+        logger.warning(
+            "Could not queue cleanup for detached notifications.", exc_info=True
+        )

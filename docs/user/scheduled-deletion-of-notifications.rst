@@ -17,9 +17,8 @@ this task periodically, you will need to configure
 
 .. include:: /partials/settings-note.rst
 
-The celery task takes only one argument, i.e. number of days. You can
-provide any number of days in `args` key while configuring
-``CELERY_BEAT_SCHEDULE`` setting.
+Set the number of days in the task's ``args`` when configuring
+``CELERY_BEAT_SCHEDULE`` in the Django project settings.
 
 E.g., if you want notifications older than 10 days to get deleted
 automatically, then configure ``CELERY_BEAT_SCHEDULE`` as follows:
@@ -52,3 +51,8 @@ are no longer accessible through the affected users' notification lists.
 If the cleanup task cannot be queued or does not finish, the next
 successful run of ``delete_old_notifications`` also removes detached
 notifications, regardless of their age.
+
+By default, the retention task follows Django's write routing for
+notifications. If you store notifications on additional databases, add a
+retention entry for each and pass its alias as the task's ``using``
+keyword argument.
