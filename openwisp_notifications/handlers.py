@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 from urllib.parse import quote
 
 from allauth.account.models import EmailAddress
@@ -8,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.signals import user_logged_in
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.db.models.signals import post_delete, post_save, pre_save
@@ -139,6 +140,8 @@ def notify_handler(**kwargs):
         elif isinstance(recipient, QuerySet):
             recipients = recipient.distinct()
         elif isinstance(recipient, list):
+            if None in recipient:
+                raise ValueError(_("A recipient list cannot contain None."))
             recipients = recipient
         else:
             recipients = [recipient]
@@ -196,8 +199,8 @@ def notify_handler(**kwargs):
 
 @receiver(post_save, sender=Notification, dispatch_uid="send_email_notification")
 def send_email_notification(sender, instance, created, **kwargs):
-    # Abort if a new notification is not created
-    if not created:
+    # Only new notifications are emailed. A detached row has no user to email.
+    if not created or instance.recipient_id is None:
         return
 
     email_verified = instance.recipient.emailaddress_set.filter(
@@ -261,11 +264,18 @@ def send_email_notification(sender, instance, created, **kwargs):
     post_delete, sender=Notification, dispatch_uid="clear_notification_cache_deleted"
 )
 def clear_notification_cache(sender, instance, **kwargs):
-    Notification.invalidate_unread_cache(instance.recipient)
+    try:
+        recipient = instance.recipient
+    except User.DoesNotExist:
+        # Django may have collected this notification before the user was deleted.
+        return
+    if recipient is None:
+        return
+    Notification.invalidate_unread_cache(recipient)
     # Reload notification widget only if notification is created or deleted
     # Display notification toast when a new notification is created
     ws_handlers.notification_update_handler(
-        recipient=instance.recipient,
+        recipient=recipient,
         reload_widget=kwargs.get("created", True),
         notification=instance if kwargs.get("created", None) else None,
     )
@@ -464,3 +474,27 @@ def check_email_verification(sender, user, request, **kwargs):
         resend_url,
     )
     messages.warning(request, message)
+
+
+@receiver(post_delete, sender=User, dispatch_uid="cleanup_deleted_user_notifications")
+def cleanup_deleted_user_notifications(using, **kwargs):
+    """Queue one cleanup per transaction, even when deleting several users.
+
+    Check Django's pending callbacks because it removes them on rollback.
+    A later deletion can then schedule cleanup again.
+    """
+    for _savepoints, callback, _robust in reversed(connections[using].run_on_commit):
+        if isinstance(callback, partial) and callback.func is _enqueue_detached_cleanup:
+            return
+    transaction.on_commit(partial(_enqueue_detached_cleanup, using), using=using)
+
+
+def _enqueue_detached_cleanup(using):
+    try:
+        tasks.delete_detached_notifications.apply_async((using,), retry=False)
+    except OperationalError:
+        # The user deletion has already committed, so don't fail the request.
+        # If retention is scheduled, its next run can remove the detached rows.
+        logger.error(
+            "Could not queue cleanup for detached notifications.", exc_info=True
+        )
