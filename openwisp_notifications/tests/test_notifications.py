@@ -1743,6 +1743,13 @@ class TestNotifications(
             response = self.client.get(reverse("notifications:notification_preference"))
             self.assertEqual(response.status_code, 200)
 
+    def test_recipient_list_cannot_contain_none(self):
+        with self.assertRaisesMessage(
+            ValueError, "A recipient list cannot contain None."
+        ):
+            self._create_notification(recipient=[self.admin, None])
+        self.assertFalse(Notification.objects.exists())
+
 
 class TestNotificationSending(
     DefaultNotificationTypeMixin, TestOrganizationMixin, TransactionTestCase

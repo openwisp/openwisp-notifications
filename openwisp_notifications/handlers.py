@@ -143,6 +143,8 @@ def notify_handler(**kwargs):
         elif isinstance(recipient, QuerySet):
             recipients = recipient.distinct()
         elif isinstance(recipient, list):
+            if None in recipient:
+                raise ValueError(_("A recipient list cannot contain None."))
             recipients = recipient
         else:
             recipients = [recipient]
@@ -494,7 +496,8 @@ def _enqueue_detached_cleanup(using):
     try:
         tasks.delete_detached_notifications.apply_async((using,), retry=False)
     except OperationalError:
-        # The user is already gone. Let the scheduled retention job try again.
+        # The user deletion has already committed, so don't fail the request.
+        # If retention is scheduled, its next run can remove the detached rows.
         logger.error(
             "Could not queue cleanup for detached notifications.", exc_info=True
         )
