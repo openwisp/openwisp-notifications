@@ -313,6 +313,10 @@ class TestAdmin(BaseTestAdmin):
             self.assertTrue(has_notification_setting_permission(requester))
 
     def test_user_delete_detaches_notifications(self):
+        """Check that the admin does not delete thousands of notifications in the request.
+
+        Regression test for https://github.com/openwisp/openwisp-notifications/issues/537.
+        """
         for user_count in (1, 2):
             with self.subTest(user_count=user_count):
                 users = [

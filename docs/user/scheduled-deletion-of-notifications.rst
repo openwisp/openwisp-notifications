@@ -17,8 +17,9 @@ this task periodically, you will need to configure
 
 .. include:: /partials/settings-note.rst
 
-Set the number of days in the task's ``args`` when configuring
-``CELERY_BEAT_SCHEDULE`` in the Django project settings.
+The celery task requires one argument, i.e. number of days. You can
+provide any number of days in `args` key while configuring
+``CELERY_BEAT_SCHEDULE`` setting.
 
 E.g., if you want notifications older than 10 days to get deleted
 automatically, then configure ``CELERY_BEAT_SCHEDULE`` as follows:
@@ -40,19 +41,3 @@ automatically, then configure ``CELERY_BEAT_SCHEDULE`` as follows:
 Please refer to `"Periodic Tasks" section of Celery's documentation
 <https://docs.celeryproject.org/en/stable/userguide/periodic-tasks.html>`_
 to learn more.
-
-Cleanup After User Deletion
----------------------------
-
-Deleting one or more users detaches their notifications and queues a
-Celery task to remove them after the deletion commits. The notifications
-are no longer accessible through the affected users' notification lists.
-
-If the cleanup task cannot be queued or does not finish, the next
-successful run of ``delete_old_notifications`` also removes detached
-notifications, regardless of their age.
-
-By default, the retention task follows Django's write routing for
-notifications. If you store notifications on additional databases, add a
-retention entry for each and pass its alias as the task's ``using``
-keyword argument.

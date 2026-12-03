@@ -71,7 +71,7 @@ def delete_notification(notification_id):
 
 @shared_task
 def delete_old_notifications(days, using=None):
-    """Delete old notifications and recover any missed cleanup after user deletion."""
+    """Delete old and detached notifications on the scheduled or routed database."""
     using = using or router.db_for_write(Notification)
     delete_detached_notifications(using)
     Notification.objects.using(using).filter(
@@ -332,8 +332,10 @@ def delete_detached_notifications(using=None):
     """Remove notifications detached by committed user deletions."""
     using = using or router.db_for_write(Notification)
     detached = Notification.objects.using(using).filter(recipient__isnull=True)
-    while True:
-        pks = list(detached.order_by("pk").values_list("pk", flat=True)[:500])
+    batch_size = 500
+    # Budget for the initial backlog so new detachments cannot prolong this run.
+    for _batch in range(0, detached.count(), batch_size):
+        pks = list(detached.order_by("pk").values_list("pk", flat=True)[:batch_size])
         if not pks:
             return
         detached.filter(pk__in=pks).delete()

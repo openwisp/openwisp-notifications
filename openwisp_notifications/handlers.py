@@ -200,6 +200,7 @@ def notify_handler(**kwargs):
 
 @receiver(post_save, sender=Notification, dispatch_uid="send_email_notification")
 def send_email_notification(sender, instance, created, **kwargs):
+    # Only new notifications are emailed. A detached row has no user to email.
     if not created or instance.recipient_id is None:
         return
 
