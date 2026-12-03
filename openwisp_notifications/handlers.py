@@ -479,8 +479,11 @@ def check_email_verification(sender, user, request, **kwargs):
 
 @receiver(post_delete, sender=User, dispatch_uid="cleanup_deleted_user_notifications")
 def cleanup_deleted_user_notifications(using, **kwargs):
-    # Bulk deletion sends a signal per user. Django prunes this queue on
-    # rollback, so a savepoint rollback cannot leave a stale cleanup marker.
+    """Queue one cleanup per transaction, even when deleting several users.
+
+    Check Django's pending callbacks because it removes them on rollback.
+    A later deletion can then schedule cleanup again.
+    """
     for _savepoints, callback, _robust in reversed(connections[using].run_on_commit):
         if isinstance(callback, partial) and callback.func is _enqueue_detached_cleanup:
             return
