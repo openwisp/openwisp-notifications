@@ -17,7 +17,7 @@ this task periodically, you will need to configure
 
 .. include:: /partials/settings-note.rst
 
-The celery task takes only one argument, i.e. number of days. You can
+The celery task requires one argument, i.e. number of days. You can
 provide any number of days in `args` key while configuring
 ``CELERY_BEAT_SCHEDULE`` setting.
 
