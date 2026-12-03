@@ -91,6 +91,22 @@ class NotificationSettingSerializer(ValidatedModelSerializer):
         data["email"] = instance.email_notification
         return data
 
+    def update(self, instance, validated_data):
+        # Pass explicitly submitted global fields to AbstractNotificationSetting.save()
+        # so reapplying an unchanged global value (e.g. email=False) still resyncs
+        # per-organization overrides, while direct model saves keep existing behavior.
+        if instance.organization_id is None and instance.type is None:
+            explicit_fields = {
+                field for field in ("web", "email") if field in validated_data
+            }
+            if explicit_fields:
+                instance._explicit_global_update_fields = explicit_fields
+        try:
+            return super().update(instance, validated_data)
+        finally:
+            if hasattr(instance, "_explicit_global_update_fields"):
+                delattr(instance, "_explicit_global_update_fields")
+
 
 class IgnoreObjectNotificationSerializer(serializers.ModelSerializer):
     class Meta:
