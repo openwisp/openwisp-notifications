@@ -487,6 +487,6 @@ def _enqueue_detached_cleanup(using):
         tasks.delete_detached_notifications.apply_async((using,), retry=False)
     except OperationalError:
         # The user is already gone. Let the scheduled retention job try again.
-        logger.warning(
+        logger.error(
             "Could not queue cleanup for detached notifications.", exc_info=True
         )

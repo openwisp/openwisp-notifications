@@ -2186,11 +2186,13 @@ class TestTransactionNotifications(
                 "apply_async",
                 side_effect=OperationalError,
             ) as publish,
-            patch("openwisp_notifications.handlers.logger.warning") as warning,
+            patch("openwisp_notifications.handlers.logger.error") as error,
         ):
             user.delete()
         publish.assert_called_once()
-        warning.assert_called_once()
+        error.assert_called_once_with(
+            "Could not queue cleanup for detached notifications.", exc_info=True
+        )
         self.assertFalse(User.objects.filter(pk=user_id).exists())
         self.assertEqual(
             Notification.objects.filter(recipient__isnull=True).count(), 501
@@ -2246,20 +2248,21 @@ class TestTransactionNotifications(
                 publish.assert_not_called()
         publish.assert_called_once_with(("default",), retry=False)
 
-    @patch.object(Notification.objects, "using")
+    @patch.object(Notification, "objects")
     @patch("django.db.router.db_for_write", return_value="primary")
-    def test_retention_uses_scheduled_or_routed_database(self, db_for_write, using):
-        using.return_value = Notification.objects.all().using("default")
+    def test_retention_uses_scheduled_or_routed_database(self, db_for_write, manager):
+        manager.using.return_value.filter.return_value.count.return_value = 0
         for alias in (None, "secondary"):
             with self.subTest(alias=alias):
-                using.reset_mock()
+                manager.using.reset_mock()
+                db_for_write.reset_mock()
                 if alias is None:
                     tasks.delete_old_notifications(90)
-                    db_for_write.assert_called_with(Notification)
+                    db_for_write.assert_called_once_with(Notification)
                 else:
                     tasks.delete_old_notifications(90, using=alias)
-                self.assertEqual(len(using.call_args_list), 2)
+                    db_for_write.assert_not_called()
                 self.assertEqual(
-                    [call.args for call in using.call_args_list],
+                    [call.args for call in manager.using.call_args_list],
                     [(alias or "primary",)] * 2,
                 )
