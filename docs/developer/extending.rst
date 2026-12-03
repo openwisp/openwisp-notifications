@@ -185,6 +185,12 @@ For more information, refer to the `"Migrations" section in the django
 documentation
 <https://docs.djangoproject.com/en/5.2/topics/migrations/>`_.
 
+When upgrading an existing custom app, generate and apply a migration for
+the inherited ``Notification.recipient`` field. User deletion now sets
+this field to ``NULL`` until a Celery worker removes the notification.
+Custom notification delete handlers must be able to run without a
+recipient.
+
 10. Create your custom admin
 ----------------------------
 

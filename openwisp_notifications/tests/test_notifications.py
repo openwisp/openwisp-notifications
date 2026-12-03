@@ -13,6 +13,7 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
+from django.db import transaction
 from django.db.models.signals import post_migrate, post_save
 from django.template import TemplateDoesNotExist
 from django.test import TransactionTestCase
@@ -2124,3 +2125,81 @@ class TestTransactionNotifications(
         self.assertEqual(notification.target.username, "new operator name")
         # Done for populating cache
         self.assertEqual(operator_cache.username, "new operator name")
+
+    @patch("openwisp_notifications.handlers.ws_handlers.notification_update_handler")
+    def test_user_delete_cleanup_runs_after_commit(self, update_widget):
+        user = self._create_user()
+        self._create_notification()
+        keep = Notification.objects.get(recipient=self.admin)
+        self.notification_options["recipient"] = user
+        self._create_notification()
+        notification = Notification.objects.get(recipient=user)
+        update_widget.reset_mock()
+        with patch.object(
+            tasks.delete_detached_notifications, "apply_async"
+        ) as publish:
+            with transaction.atomic():
+                user.delete()
+                notification.refresh_from_db()
+                self.assertIsNone(notification.recipient_id)
+                publish.assert_not_called()
+            publish.assert_called_once_with(("default",), retry=False)
+
+        # A duplicate delivery must be harmless.
+        tasks.delete_detached_notifications()
+        tasks.delete_detached_notifications()
+        self.assertQuerySetEqual(Notification.objects.all(), [keep])
+        update_widget.assert_not_called()
+
+    def test_user_delete_rollback_preserves_notifications(self):
+        user = self._create_user()
+        user_id = user.pk
+        self.notification_options["recipient"] = user
+        self._create_notification()
+        notification = Notification.objects.get(recipient=user)
+        with patch.object(
+            tasks.delete_detached_notifications, "apply_async"
+        ) as publish:
+            with transaction.atomic():
+                user.delete()
+                transaction.set_rollback(True)
+        publish.assert_not_called()
+        notification.refresh_from_db()
+        self.assertEqual(notification.recipient_id, user_id)
+        self.assertTrue(User.objects.filter(pk=user_id).exists())
+
+    @patch("openwisp_notifications.handlers.ws_handlers.notification_update_handler")
+    def test_retention_purges_detached_notifications_after_publish_failure(
+        self, update_widget
+    ):
+        user = self._create_user()
+        user_id = user.pk
+        self._create_notification()
+        keep = Notification.objects.get(recipient=self.admin)
+        Notification.objects.bulk_create(
+            [
+                Notification(
+                    actor=self.admin, recipient=user, type="default", verb="Test"
+                )
+                for _ in range(501)
+            ]
+        )
+        update_widget.reset_mock()
+        with (
+            patch.object(
+                tasks.delete_detached_notifications,
+                "apply_async",
+                side_effect=OperationalError,
+            ) as publish,
+            patch("openwisp_notifications.handlers.logger.warning") as warning,
+        ):
+            user.delete()
+        publish.assert_called_once()
+        warning.assert_called_once()
+        self.assertFalse(User.objects.filter(pk=user_id).exists())
+        self.assertEqual(
+            Notification.objects.filter(recipient__isnull=True).count(), 501
+        )
+        tasks.delete_old_notifications(90)
+        self.assertQuerySetEqual(Notification.objects.all(), [keep])
+        update_widget.assert_not_called()

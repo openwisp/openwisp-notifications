@@ -199,8 +199,7 @@ def notify_handler(**kwargs):
 
 @receiver(post_save, sender=Notification, dispatch_uid="send_email_notification")
 def send_email_notification(sender, instance, created, **kwargs):
-    # Abort if a new notification is not created
-    if not created:
+    if not created or instance.recipient_id is None:
         return
 
     email_verified = instance.recipient.emailaddress_set.filter(
@@ -264,6 +263,8 @@ def send_email_notification(sender, instance, created, **kwargs):
     post_delete, sender=Notification, dispatch_uid="clear_notification_cache_deleted"
 )
 def clear_notification_cache(sender, instance, **kwargs):
+    if instance.recipient_id is None:
+        return
     Notification.invalidate_unread_cache(instance.recipient)
     # Reload notification widget only if notification is created or deleted
     # Display notification toast when a new notification is created
@@ -467,3 +468,17 @@ def check_email_verification(sender, user, request, **kwargs):
         resend_url,
     )
     messages.warning(request, message)
+
+
+@receiver(post_delete, sender=User, dispatch_uid="cleanup_deleted_user_notifications")
+def cleanup_deleted_user_notifications(using, **kwargs):
+    def enqueue_cleanup():
+        try:
+            tasks.delete_detached_notifications.apply_async((using,), retry=False)
+        except OperationalError:
+            # The user is already gone. Let the scheduled retention job try again.
+            logger.warning(
+                "Could not queue cleanup for detached notifications.", exc_info=True
+            )
+
+    transaction.on_commit(enqueue_cleanup, using=using)

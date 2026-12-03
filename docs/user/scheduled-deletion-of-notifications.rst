@@ -41,3 +41,14 @@ automatically, then configure ``CELERY_BEAT_SCHEDULE`` as follows:
 Please refer to `"Periodic Tasks" section of Celery's documentation
 <https://docs.celeryproject.org/en/stable/userguide/periodic-tasks.html>`_
 to learn more.
+
+Cleanup After User Deletion
+---------------------------
+
+Deleting one or more users detaches their notifications and queues a
+Celery task to remove them after the deletion commits. The notifications
+are no longer accessible through the affected users' notification lists.
+
+If the cleanup task cannot be queued or does not finish, the next
+successful run of ``delete_old_notifications`` also removes detached
+notifications, regardless of their age.

@@ -5,6 +5,7 @@ from celery import shared_task
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import DEFAULT_DB_ALIAS
 from django.db.models import Q
 from django.db.utils import OperationalError
 from django.utils import timezone
@@ -70,9 +71,8 @@ def delete_notification(notification_id):
 
 @shared_task
 def delete_old_notifications(days):
-    """
-    Delete notifications having 'timestamp' more than "days" days.
-    """
+    """Delete old notifications and recover any missed cleanup after user deletion."""
+    delete_detached_notifications()
     Notification.objects.filter(
         timestamp__lte=timezone.now() - timedelta(days=days)
     ).delete()
@@ -307,7 +307,7 @@ def send_batched_email_notifications(user_id):
         return
 
     unsent_notifications_query = Notification.objects.filter(
-        unread=True, id__in=batched_notifications
+        recipient=user, unread=True, id__in=batched_notifications
     ).order_by("-timestamp")
     notifications_count = unsent_notifications_query.count()
     if notifications_count == 0:
@@ -324,3 +324,14 @@ def send_batched_email_notifications(user_id):
 
     unsent_notifications_query.update(emailed=True)
     Notification.set_last_email_sent_time_for_user(user)
+
+
+@shared_task
+def delete_detached_notifications(using=DEFAULT_DB_ALIAS):
+    """Remove notifications detached by committed user deletions."""
+    detached = Notification.objects.using(using).filter(recipient__isnull=True)
+    while True:
+        pks = list(detached.order_by("pk").values_list("pk", flat=True)[:500])
+        if not pks:
+            return
+        detached.filter(pk__in=pks).delete()
