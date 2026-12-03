@@ -1750,6 +1750,30 @@ class TestNotifications(
             self._create_notification(recipient=[self.admin, None])
         self.assertFalse(Notification.objects.exists())
 
+    @patch("openwisp_notifications.tasks.send_notification_email")
+    def test_batch_email_skips_notification_detached_after_user_lookup(self, send):
+        self.admin.emailaddress_set.update(verified=False)
+        self._create_notification()
+        notification = Notification.objects.get(recipient=self.admin)
+        notification_row = Notification.objects.filter(pk=notification.pk)
+        Notification.set_user_batch_email_data(
+            self.admin, start_time=timezone.now(), pks=[notification.pk]
+        )
+        get_user = User.objects.get
+
+        def detach_after_user_lookup(**kwargs):
+            user = get_user(**kwargs)
+            notification_row.update(recipient=None)
+            return user
+
+        with patch.object(User.objects, "get", side_effect=detach_after_user_lookup):
+            tasks.send_batched_email_notifications(self.admin.pk)
+
+        send.assert_not_called()
+        notification.refresh_from_db()
+        self.assertIsNone(notification.recipient_id)
+        self.assertFalse(notification.emailed)
+
 
 class TestNotificationSending(
     DefaultNotificationTypeMixin, TestOrganizationMixin, TransactionTestCase
