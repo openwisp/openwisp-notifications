@@ -14,7 +14,7 @@ from django.core import mail
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
-from django.db.models.signals import post_migrate, post_save
+from django.db.models.signals import post_migrate, post_save, pre_delete
 from django.template import TemplateDoesNotExist
 from django.test import TransactionTestCase
 from django.urls import reverse
@@ -2266,3 +2266,32 @@ class TestTransactionNotifications(
                     [call.args for call in manager.using.call_args_list],
                     [(alias or "primary",)] * 2,
                 )
+
+    @patch("openwisp_notifications.handlers.ws_handlers.notification_update_handler")
+    @patch("openwisp_notifications.tasks.delete_detached_notifications.apply_async")
+    def test_retention_deletes_notification_when_recipient_disappears(
+        self, publish, update_widget
+    ):
+        user = self._create_user()
+        user_id = user.pk
+        self.notification_options["recipient"] = user
+        self._create_notification()
+        notification = Notification.objects.filter(recipient=user)
+        notification.update(timestamp=timezone.now() - timedelta(days=100))
+        notification_id = notification.values_list("pk", flat=True).get()
+        update_widget.reset_mock()
+
+        def delete_user(**kwargs):
+            user.delete()
+
+        # Simulate the user deletion after Django has collected the notification.
+        pre_delete.connect(delete_user, sender=Notification)
+        try:
+            tasks.delete_old_notifications(90)
+        finally:
+            pre_delete.disconnect(delete_user, sender=Notification)
+
+        self.assertFalse(Notification.objects.filter(pk=notification_id).exists())
+        self.assertFalse(User.objects.filter(pk=user_id).exists())
+        publish.assert_called_once()
+        update_widget.assert_not_called()

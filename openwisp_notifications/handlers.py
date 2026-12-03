@@ -265,13 +265,18 @@ def send_email_notification(sender, instance, created, **kwargs):
     post_delete, sender=Notification, dispatch_uid="clear_notification_cache_deleted"
 )
 def clear_notification_cache(sender, instance, **kwargs):
-    if instance.recipient_id is None:
+    try:
+        recipient = instance.recipient
+    except User.DoesNotExist:
+        # Django may have collected this notification before the user was deleted.
         return
-    Notification.invalidate_unread_cache(instance.recipient)
+    if recipient is None:
+        return
+    Notification.invalidate_unread_cache(recipient)
     # Reload notification widget only if notification is created or deleted
     # Display notification toast when a new notification is created
     ws_handlers.notification_update_handler(
-        recipient=instance.recipient,
+        recipient=recipient,
         reload_widget=kwargs.get("created", True),
         notification=instance if kwargs.get("created", None) else None,
     )
