@@ -1584,6 +1584,78 @@ class TestNotificationApi(
             response = self.client.get(url)
             self.assertEqual(response.status_code, 404)
 
+    @patch("openwisp_notifications.tasks.delete_ignore_object_notification.apply_async")
+    def test_disabled_organization_silence_is_readable_and_deletable_only(self, task):
+        org = self._get_org()
+        org_user = self._create_org_user(user=self.admin, organization=org)
+        url = self._get_path(
+            "ignore_object_notification",
+            org_user._meta.app_label,
+            org_user._meta.model_name,
+            org_user.pk,
+        )
+        response = self.client.put(
+            url, {"valid_till": TEST_DATETIME}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 201)
+        silence = IgnoreObjectNotification.objects.get(user=self.admin)
+        org.is_active = False
+        org.save(update_fields=["is_active"])
+
+        response = self.client.put(
+            url, {"valid_till": None}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 404)
+        silence.refresh_from_db()
+        self.assertEqual(silence.valid_till, TEST_DATETIME)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(
+            self.client.put(
+                url, {"valid_till": TEST_DATETIME}, content_type="application/json"
+            ).status_code,
+            404,
+        )
+        self.assertEqual(IgnoreObjectNotification.objects.count(), 0)
+
+    @patch("openwisp_notifications.tasks.delete_ignore_object_notification.apply_async")
+    def test_operator_cannot_silence_object_in_unmanaged_organization(self, task):
+        managed_org = self._get_org()
+        unmanaged_org = self._create_org(name="Unmanaged")
+        operator = self._create_operator()
+        managed_target = self._create_org_user(
+            user=operator, organization=managed_org, is_admin=True
+        )
+        unmanaged_target = self._create_org_user(
+            user=self.admin, organization=unmanaged_org
+        )
+        self.client.force_login(operator)
+        managed_url = self._get_path(
+            "ignore_object_notification",
+            managed_target._meta.app_label,
+            managed_target._meta.model_name,
+            managed_target.pk,
+        )
+        unmanaged_url = self._get_path(
+            "ignore_object_notification",
+            unmanaged_target._meta.app_label,
+            unmanaged_target._meta.model_name,
+            unmanaged_target.pk,
+        )
+        response = self.client.put(
+            managed_url, {"valid_till": TEST_DATETIME}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 201)
+        response = self.client.put(
+            unmanaged_url,
+            {"valid_till": TEST_DATETIME},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            IgnoreObjectNotification.objects.get().object_id, str(managed_target.pk)
+        )
+
 
 @override_settings(
     CACHES={

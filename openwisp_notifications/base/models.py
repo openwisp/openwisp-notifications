@@ -493,9 +493,10 @@ class AbstractNotificationSetting(UUIDModel):
                     elif self.email != previous_state.email:
                         updates["email"] = None if self.email is True else self.email
 
-                    self.user.notificationsetting_set.exclude(pk=self.pk).update(
-                        **updates
-                    )
+                    # Keep disabled organizations' preferences for reactivation.
+                    self.user.notificationsetting_set.exclude(
+                        models.Q(pk=self.pk) | models.Q(organization__is_active=False)
+                    ).update(**updates)
                 except self.__class__.DoesNotExist:
                     # Handle case when the object is being created
                     pass

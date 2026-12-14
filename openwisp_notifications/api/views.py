@@ -165,6 +165,8 @@ class BaseIgnoreObjectNotificationView(GenericAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        # Notification silences remain writable for disabled organizations because
+        # they are user-owned preferences and do not modify the target object.
         return IgnoreObjectNotification.objects.filter(user=self.request.user)
 
 
