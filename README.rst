@@ -1,8 +1,8 @@
 OpenWISP Notifications
 ======================
 
-.. image:: https://github.com/openwisp/openwisp-notifications/actions/workflows/build.yml/badge.svg
-    :target: https://github.com/openwisp/openwisp-notifications/actions/workflows/build.yml
+.. image:: https://github.com/openwisp/openwisp-notifications/actions/workflows/ci.yml/badge.svg
+    :target: https://github.com/openwisp/openwisp-notifications/actions/workflows/ci.yml
     :alt: CI build status
 
 .. image:: https://coveralls.io/repos/github/openwisp/openwisp-notifications/badge.svg?branch=master

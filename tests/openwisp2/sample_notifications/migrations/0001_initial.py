@@ -133,7 +133,8 @@ class Migration(migrations.Migration):
                 (
                     "recipient",
                     models.ForeignKey(
-                        on_delete=django.db.models.deletion.CASCADE,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
                         related_name="notifications",
                         to=settings.AUTH_USER_MODEL,
                         verbose_name="recipient",
