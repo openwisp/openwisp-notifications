@@ -1599,6 +1599,46 @@ class TestNotificationApi(
             NotificationSetting.objects.filter(user=user, organization=org).count(), 0
         )
 
+    def test_bulk_update_rejects_organization_disabled_after_lookup(self):
+        org = self._get_org()
+        settings = NotificationSetting.objects.filter(
+            user=self.admin, organization=org, organization__is_active=True
+        )
+        original_settings = list(
+            settings.order_by("pk").values_list("pk", "web", "email")
+        )
+        self.assertNotEqual(original_settings, [])
+        exists = settings.exists
+
+        def disable_after_lookup():
+            found = exists()
+            org.is_active = False
+            org.save(update_fields=["is_active"])
+            return found
+
+        url = self._get_path("user_org_notification_setting", self.admin.pk, org.pk)
+        with patch(
+            "openwisp_notifications.api.views.UserOrgNotificationSettingView.get_queryset",
+            return_value=settings,
+        ), patch.object(settings, "exists", side_effect=disable_after_lookup):
+            response = self.client.post(url, data={"web": False, "email": False})
+
+        self.assertEqual(response.status_code, 404)
+        actual_settings = NotificationSetting.objects.filter(
+            user=self.admin, organization=org
+        ).order_by("pk")
+        self.assertEqual(
+            list(actual_settings.values_list("pk", "web", "email")), original_settings
+        )
+
+    def test_bulk_update_accepts_empty_payload_for_active_organization(self):
+        org = self._get_org()
+        url = self._get_path("user_org_notification_setting", self.admin.pk, org.pk)
+
+        response = self.client.post(url, data={}, content_type="application/json")
+
+        self.assertEqual(response.status_code, 200)
+
 
 @override_settings(
     CACHES={

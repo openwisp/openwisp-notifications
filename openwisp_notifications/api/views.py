@@ -244,7 +244,10 @@ class UserOrgNotificationSettingView(GenericAPIView):
             raise Http404
         serializer = self.get_serializer(data=request.data)
         if serializer.is_valid():
-            queryset.update(**serializer.validated_data)
+            updated_count = queryset.update(**serializer.validated_data)
+            # The organization may have been disabled after the initial lookup.
+            if serializer.validated_data and not updated_count:
+                raise Http404
             return Response(status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
