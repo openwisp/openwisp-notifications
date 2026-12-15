@@ -104,10 +104,9 @@ Key points:
   settings (see :ref:`openwisp_notifications_web_enabled` and
   :ref:`openwisp_notifications_email_enabled`).
 - Preferences of disabled organizations are hidden from the preferences
-  page and API. Changing global preferences on the preferences page leaves
-  disabled organizations' saved preferences unchanged. The one-click email
-  unsubscribe link still applies to every organization, including disabled
-  ones, so a user's choice does not drift once an organization is
+  page and API. Global preference changes and the one-click email
+  unsubscribe link apply to every organization, including disabled ones,
+  so the user's choice remains effective when an organization is
   re-enabled.
 
 .. _notifications_silencing:

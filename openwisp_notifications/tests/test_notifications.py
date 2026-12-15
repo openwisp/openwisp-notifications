@@ -2169,9 +2169,12 @@ class TestNotificationSending(
             self._assert_notification_created(True)
             self._assert_email_sent(True)
 
-    def test_global_preference_update_preserves_disabled_organization_settings(self):
+    def test_global_preference_update_applies_to_disabled_organization(self):
         disabled_org = self._create_org(name="Disabled")
         self._create_org_user(user=self.admin, organization=disabled_org, is_admin=True)
+        disabled_target = self._create_org_user(
+            user=self.user, organization=disabled_org
+        )
         self._set_global_notification_settings(web=True, email=True)
         enabled_setting = NotificationSetting.objects.get(
             user=self.admin, organization=self.org, type="default"
@@ -2179,7 +2182,6 @@ class TestNotificationSending(
         disabled_setting = NotificationSetting.objects.get(
             user=self.admin, organization=disabled_org, type="default"
         )
-        original_preferences = (disabled_setting.web, disabled_setting.email)
         disabled_org.is_active = False
         disabled_org.save(update_fields=["is_active"])
 
@@ -2187,9 +2189,25 @@ class TestNotificationSending(
         enabled_setting.refresh_from_db()
         disabled_setting.refresh_from_db()
         self.assertEqual((enabled_setting.web, enabled_setting.email), (False, False))
-        self.assertEqual(
-            (disabled_setting.web, disabled_setting.email), original_preferences
-        )
+        self.assertEqual((disabled_setting.web, disabled_setting.email), (False, False))
+
+        disabled_org.is_active = True
+        disabled_org.save(update_fields=["is_active"])
+        self._send_notification("default", target=disabled_target)
+        self._assert_notification_created(False, target=disabled_target)
+        self._assert_email_sent(False)
+
+        disabled_org.is_active = False
+        disabled_org.save(update_fields=["is_active"])
+        self._set_global_notification_settings(web=True, email=True)
+        disabled_setting.refresh_from_db()
+        self.assertEqual((disabled_setting.web, disabled_setting.email), (None, None))
+
+        disabled_org.is_active = True
+        disabled_org.save(update_fields=["is_active"])
+        self._send_notification("default", target=disabled_target)
+        self._assert_notification_created(True, target=disabled_target)
+        self._assert_email_sent(True)
 
 
 class TestTransactionNotifications(

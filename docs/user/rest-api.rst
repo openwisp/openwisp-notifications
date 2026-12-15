@@ -174,6 +174,10 @@ User's Organization Notification Setting
 
     POST /api/v1/notifications/user/{user_id}/organization/{organization_id}/setting/
 
+The endpoint returns ``404`` when the organization is disabled or the user
+has no notification settings for it, including when the organization is
+active.
+
 Get Organization Notification Settings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

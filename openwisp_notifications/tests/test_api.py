@@ -1584,6 +1584,21 @@ class TestNotificationApi(
             response = self.client.get(url)
             self.assertEqual(response.status_code, 404)
 
+    def test_bulk_update_returns_404_for_active_org_without_user_settings(self):
+        org = self._get_org()
+        user = self._create_user(username="no-org-preferences")
+        self.assertEqual(
+            NotificationSetting.objects.filter(user=user, organization=org).count(), 0
+        )
+        url = self._get_path("user_org_notification_setting", user.pk, org.pk)
+
+        response = self.client.post(url, data={"web": False, "email": False})
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            NotificationSetting.objects.filter(user=user, organization=org).count(), 0
+        )
+
 
 @override_settings(
     CACHES={
