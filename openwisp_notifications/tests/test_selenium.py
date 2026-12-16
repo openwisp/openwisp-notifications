@@ -494,3 +494,44 @@ class TestSelenium(
             org_settings = org.notification_settings
             self.assertEqual(org_settings.web, True)
             self.assertEqual(org_settings.email, False)
+
+    def test_preference_toggles_suggest_refresh_when_organization_is_disabled(self):
+        org = self._get_org()
+        setting = NotificationSetting.objects.get(
+            user=self.admin, organization=org, type="default"
+        )
+        self.login()
+        self.open(reverse("notifications:notification_preference"))
+        setting_checkbox = self.find_element(
+            By.CSS_SELECTOR,
+            f'input.web-checkbox[data-pk="{setting.pk}"]',
+            wait_for="presence",
+        )
+        panel = setting_checkbox.find_element(
+            By.XPATH, 'ancestor::div[@class="module"]'
+        )
+        panel.find_element(By.CSS_SELECTOR, ".toggle-icon").click()
+        org.is_active = False
+        org.save(update_fields=["is_active"])
+
+        setting_checkbox.find_element(By.XPATH, "..").click()
+        toast = self.wait_for_visibility(By.CSS_SELECTOR, ".toast.error")
+        self.assertEqual(
+            toast.text,
+            "Settings are no longer available. Refresh the page and try again.",
+        )
+        self.wait_until(lambda driver: setting_checkbox.is_selected())
+
+        toast.click()
+        org_checkbox = self.find_element(
+            By.CSS_SELECTOR,
+            f'.org-toggle[data-organization-id="{org.pk}"][data-column="web"]',
+            wait_for="presence",
+        )
+        org_checkbox.find_element(By.XPATH, "..").click()
+        toast = self.wait_for_visibility(By.CSS_SELECTOR, ".toast.error")
+        self.assertEqual(
+            toast.text,
+            "Settings are no longer available. Refresh the page and try again.",
+        )
+        self.wait_until(lambda driver: org_checkbox.is_selected())

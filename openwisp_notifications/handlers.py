@@ -63,6 +63,9 @@ def notify_handler(**kwargs):
         raise ValueError(_("Notification type is required."))
     target = kwargs.get("target", None)
     target_org = get_target_organization_id(target)
+    # A notification already being created can overlap organization deactivation.
+    if target_org and not Organization.active.filter(pk=target_org).exists():
+        return
     try:
         notification_template = get_notification_configuration(notification_type)
     except NotificationRenderException as error:

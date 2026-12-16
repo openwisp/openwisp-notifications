@@ -251,6 +251,59 @@ class TestNotificationApi(
             self.assertIsNone(response.data)
             self.assertFalse(Notification.objects.all())
 
+    def test_notification_of_disabled_organization_remains_usable(self):
+        org_user = self._get_org_user()
+        org = org_user.organization
+        notify.send(sender=self.admin, type="default", target=org_user)
+        n = Notification.objects.first()
+        org.is_active = False
+        org.save(update_fields=["is_active"])
+
+        with self.subTest("Retrieving a disabled-org notification still works"):
+            url = self._get_path("notification_detail", n.pk)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+
+        with self.subTest("Listing still includes disabled-org notifications"):
+            url = self._get_path("notifications_list")
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data["count"], 1)
+
+        with self.subTest("Marking a disabled-org notification as read still works"):
+            url = self._get_path("notification_detail", n.pk)
+            response = self.client.patch(url)
+            self.assertEqual(response.status_code, 200)
+            n.refresh_from_db()
+            self.assertEqual(n.unread, False)
+
+        with self.subTest("Redirecting from a disabled-org notification still works"):
+            n.unread = True
+            n.save(update_fields=["unread"])
+            url = self._get_path("notification_read_redirect", n.pk)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.url, n.target_url)
+            n.refresh_from_db()
+            self.assertEqual(n.unread, False)
+
+        with self.subTest(
+            "Marking all as read still covers disabled-org notifications"
+        ):
+            n.unread = True
+            n.save(update_fields=["unread"])
+            url = self._get_path("notifications_read_all")
+            response = self.client.post(url)
+            self.assertEqual(response.status_code, 200)
+            n.refresh_from_db()
+            self.assertEqual(n.unread, False)
+
+        with self.subTest("Deleting a disabled-org notification still works"):
+            url = self._get_path("notification_detail", n.pk)
+            response = self.client.delete(url)
+            self.assertEqual(response.status_code, 204)
+            self.assertEqual(Notification.objects.filter(pk=n.pk).exists(), False)
+
     def test_anonymous_user(self):
         response_data = {
             "detail": ErrorDetail(
@@ -1176,6 +1229,20 @@ class TestNotificationApi(
                 ).exists()
             )
 
+        with self.subTest("Test disabled organization"):
+            org.is_active = False
+            org.save(update_fields=["is_active"])
+            url = self._get_path("user_org_notification_setting", self.admin.pk, org.pk)
+            settings = NotificationSetting.objects.filter(
+                user=self.admin, organization_id=org.pk
+            ).order_by("pk")
+            original_settings = list(settings.values_list("pk", "web", "email"))
+            response = self.client.post(url, data={"web": True, "email": True})
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(
+                list(settings.values_list("pk", "web", "email")), original_settings
+            )
+
     @patch("openwisp_notifications.tasks.delete_ignore_object_notification.apply_async")
     def test_create_ignore_obj_notification_api(self, mocked_task):
         org_user = self._get_org_user()
@@ -1516,6 +1583,61 @@ class TestNotificationApi(
             url = self._get_path("org_notification_setting", inactive_org.pk)
             response = self.client.get(url)
             self.assertEqual(response.status_code, 404)
+
+    def test_bulk_update_returns_404_for_active_org_without_user_settings(self):
+        org = self._get_org()
+        user = self._create_user(username="no-org-preferences")
+        self.assertEqual(
+            NotificationSetting.objects.filter(user=user, organization=org).count(), 0
+        )
+        url = self._get_path("user_org_notification_setting", user.pk, org.pk)
+
+        response = self.client.post(url, data={"web": False, "email": False})
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            NotificationSetting.objects.filter(user=user, organization=org).count(), 0
+        )
+
+    def test_bulk_update_rejects_organization_disabled_after_lookup(self):
+        org = self._get_org()
+        settings = NotificationSetting.objects.filter(
+            user=self.admin, organization=org, organization__is_active=True
+        )
+        original_settings = list(
+            settings.order_by("pk").values_list("pk", "web", "email")
+        )
+        self.assertNotEqual(original_settings, [])
+        exists = settings.exists
+
+        def disable_after_lookup():
+            found = exists()
+            org.is_active = False
+            org.save(update_fields=["is_active"])
+            return found
+
+        url = self._get_path("user_org_notification_setting", self.admin.pk, org.pk)
+        with patch(
+            "openwisp_notifications.api.views.UserOrgNotificationSettingView.get_queryset",
+            return_value=settings,
+        ), patch.object(settings, "exists", side_effect=disable_after_lookup):
+            response = self.client.post(url, data={"web": False, "email": False})
+
+        self.assertEqual(response.status_code, 404)
+        actual_settings = NotificationSetting.objects.filter(
+            user=self.admin, organization=org
+        ).order_by("pk")
+        self.assertEqual(
+            list(actual_settings.values_list("pk", "web", "email")), original_settings
+        )
+
+    def test_bulk_update_accepts_empty_payload_for_active_organization(self):
+        org = self._get_org()
+        url = self._get_path("user_org_notification_setting", self.admin.pk, org.pk)
+
+        response = self.client.post(url, data={}, content_type="application/json")
+
+        self.assertEqual(response.status_code, 200)
 
 
 @override_settings(

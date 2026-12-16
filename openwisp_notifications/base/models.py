@@ -493,6 +493,7 @@ class AbstractNotificationSetting(UUIDModel):
                     elif self.email != previous_state.email:
                         updates["email"] = None if self.email is True else self.email
 
+                    # Global choices must still apply when an organization is re-enabled.
                     self.user.notificationsetting_set.exclude(pk=self.pk).update(
                         **updates
                     )
