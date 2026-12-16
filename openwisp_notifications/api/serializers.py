@@ -37,6 +37,7 @@ class NotificationSerializer(serializers.ModelSerializer):
     actor_content_type = ContentTypeField(read_only=True)
     target_content_type = ContentTypeField(read_only=True)
     action_object_content_type = ContentTypeField(read_only=True)
+    verb = serializers.CharField(source="get_verb", read_only=True)
 
     class Meta:
         model = Notification

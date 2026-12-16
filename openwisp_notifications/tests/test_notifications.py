@@ -664,6 +664,7 @@ class TestNotifications(
             )
             self.assertEqual(n.message, message)
 
+    @freeze_time("2025-01-01 12:00:00")
     @mock_notification_types
     def test_register_unregister_notification_type(self):
         from openwisp_notifications.types import NOTIFICATION_CHOICES
@@ -759,6 +760,44 @@ class TestNotifications(
         with self.subTest("Check unregistration in NOTIFICATION_CHOICES"):
             with self.assertRaises(ImproperlyConfigured):
                 _unregister_notification_choice("test_type")
+
+    @mock_notification_types
+    def test_nested_notification_render_attributes(self):
+        with self.subTest("email_subject referencing notification.message"):
+            subject_nested_type = {
+                "verbose_name": "Nested Subject Type",
+                "level": "info",
+                "verb": "nested subject verb",
+                "message": "{notification.verb} by {notification.actor}",
+                "email_subject": "[{site.name}] {notification.message}",
+            }
+            register_notification_type("subject_nested", subject_nested_type)
+            notify.send(sender=self.admin, type="subject_nested")
+            n = notification_queryset.first()
+            self.assertEqual(
+                n.email_subject,
+                "[example.com] <p>nested subject verb by admin</p>",
+            )
+            self.assertFalse(hasattr(n, "actor_link"))
+            self.assertIsNone(n.verb)
+
+        with self.subTest("message referencing notification.email_subject"):
+            message_nested_type = {
+                "verbose_name": "Nested Message Type",
+                "level": "info",
+                "verb": "nested message verb",
+                "message": "Subject: {notification.email_subject}",
+                "email_subject": "[{site.name}] {notification.verb}",
+            }
+            register_notification_type("message_nested", message_nested_type)
+            notify.send(sender=self.admin, type="message_nested")
+            n = notification_queryset.first()
+            self.assertEqual(
+                n.message,
+                "<p>Subject: [example.com] nested message verb</p>",
+            )
+            self.assertFalse(hasattr(n, "actor_link"))
+            self.assertIsNone(n.verb)
 
     def test_notification_email(self):
         self._create_operator()

@@ -441,6 +441,30 @@ class TestNotificationApi(
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.data["count"], number_of_notifications)
 
+    @mock_notification_types
+    def test_notification_detail_resolved_verb(self):
+        test_type = {
+            "verbose_name": "Test Notification Type",
+            "level": "info",
+            "verb": "initial verb",
+            "message": "{notification.verb}",
+            "email_subject": "[{site.name}] {notification.verb}",
+        }
+        register_notification_type("test_type", test_type)
+        [(_, [n])] = notify.send(sender=self.admin, type="test_type")
+        url = self._get_path("notification_detail", n.pk)
+
+        with self.subTest("Detail API returns configured verb when DB verb is None"):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data["verb"], "initial verb")
+
+        with self.subTest("Detail API reflects updated verb in NOTIFICATION_TYPES"):
+            test_type["verb"] = "updated verb"
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data["verb"], "updated verb")
+
     @capture_any_output()
     @mock_notification_types
     def test_malformed_notifications(self):

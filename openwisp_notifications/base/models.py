@@ -40,6 +40,9 @@ from .notifications import AbstractNotification as BaseNotification
 logger = logging.getLogger(__name__)
 
 
+_SENTINEL = object()
+
+
 @contextmanager
 def notification_render_attributes(obj, **attrs):
     """
@@ -60,6 +63,7 @@ def notification_render_attributes(obj, **attrs):
     }
     defaults.update(attrs)
 
+    previous_attrs = {attr: getattr(obj, attr, _SENTINEL) for attr in defaults}
     for target_attr, source_attr in defaults.items():
         setattr(obj, target_attr, getattr(obj, source_attr))
 
@@ -82,8 +86,12 @@ def notification_render_attributes(obj, **attrs):
         yield obj
     finally:
         obj.verb = original_verb
-        for attr in defaults.keys():
-            delattr(obj, attr)
+        for attr, previous_value in previous_attrs.items():
+            if previous_value is _SENTINEL:
+                if hasattr(obj, attr):
+                    delattr(obj, attr)
+            else:
+                setattr(obj, attr, previous_value)
 
 
 class AbstractNotification(UUIDModel, BaseNotification):
