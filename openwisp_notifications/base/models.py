@@ -71,11 +71,19 @@ def notification_render_attributes(obj, **attrs):
     setattr(obj, "actor", obj._related_object("actor"))
     setattr(obj, "action_object", obj._related_object("action_object"))
     setattr(obj, "target", obj._related_object("target"))
+    original_verb = obj.verb
+    if obj.verb is None:
+        try:
+            obj.verb = obj.get_verb()
+        except NotificationRenderException:
+            pass
 
-    yield obj
-
-    for attr in defaults.keys():
-        delattr(obj, attr)
+    try:
+        yield obj
+    finally:
+        obj.verb = original_verb
+        for attr in defaults.keys():
+            delattr(obj, attr)
 
 
 class AbstractNotification(UUIDModel, BaseNotification):
@@ -268,14 +276,21 @@ class AbstractNotification(UUIDModel, BaseNotification):
             )
         return mark_safe(markdown(md_text))
 
+    def get_verb(self):
+        if self.verb is not None:
+            return self.verb
+        config = get_notification_configuration(self.type)
+        return config.get("verb")
+
     @cached_property
     def email_subject(self):
         try:
-            config = get_notification_configuration(self.type)
-            data = self.data or {}
-            return config["email_subject"].format(
-                site=Site.objects.get_current(), notification=self, **data
-            )
+            with notification_render_attributes(self):
+                config = get_notification_configuration(self.type)
+                data = self.data or {}
+                return config["email_subject"].format(
+                    site=Site.objects.get_current(), notification=self, **data
+                )
         except (AttributeError, KeyError, NotificationRenderException) as exception:
             self._invalid_notification(
                 self.pk,

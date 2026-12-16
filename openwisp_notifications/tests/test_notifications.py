@@ -504,7 +504,8 @@ class TestNotifications(
         self._create_notification()
         n = notification_queryset.first()
         self.assertEqual(n.level, "info")
-        self.assertEqual(n.verb, "default verb")
+        self.assertIsNone(n.verb)
+        self.assertEqual(n.get_verb(), "default verb")
         self.assertIn(
             "Default notification with default verb and level info by", n.message
         )
@@ -567,7 +568,8 @@ class TestNotifications(
         self._create_notification()
         n = notification_queryset.first()
         self.assertEqual(n.level, "info")
-        self.assertEqual(n.verb, "generic verb")
+        self.assertIsNone(n.verb)
+        self.assertEqual(n.get_verb(), "generic verb")
         expected_output = (
             '<p><a href="https://example.com{user_path}">admin</a></p>'
         ).format(
@@ -680,12 +682,48 @@ class TestNotifications(
             self._create_notification()
             n = notification_queryset.first()
             self.assertEqual(n.level, "test")
-            self.assertEqual(n.verb, "testing")
+            self.assertIsNone(n.verb)
+            self.assertEqual(n.get_verb(), "testing")
             self.assertEqual(
                 n.message,
                 "<p>testing initiated by admin since 0\xa0minutes</p>",
             )
             self.assertEqual(n.email_subject, "[example.com] testing reported by admin")
+
+        with self.subTest(
+            "Updating verb in NOTIFICATION_TYPES updates existing notification"
+        ):
+            get_notification_configuration("test_type")["verb"] = "updated testing"
+            refreshed = notification_queryset.get(pk=n.pk)
+            self.assertIsNone(refreshed.verb)
+            self.assertEqual(refreshed.get_verb(), "updated testing")
+            self.assertEqual(
+                refreshed.message,
+                "<p>updated testing initiated by admin since 0\xa0minutes</p>",
+            )
+            self.assertEqual(
+                refreshed.email_subject,
+                "[example.com] updated testing reported by admin",
+            )
+
+        with self.subTest("Stored verb in database is used as fallback"):
+            legacy = Notification.objects.create(
+                actor=self.admin,
+                recipient=self.admin,
+                verb="stored verb",
+                type="test_type",
+            )
+            self.assertEqual(legacy.verb, "stored verb")
+            self.assertEqual(legacy.get_verb(), "stored verb")
+            self.assertEqual(
+                legacy.message,
+                "<p>stored verb initiated by admin since 0\xa0minutes</p>",
+            )
+            self.assertEqual(
+                legacy.email_subject,
+                "[example.com] stored verb reported by admin",
+            )
+            legacy.delete()
 
         with self.subTest("Re-registering a notification type"):
             with self.assertRaises(ImproperlyConfigured):
