@@ -467,6 +467,13 @@ class AbstractNotificationSetting(UUIDModel):
                 self.web = None
 
     def save(self, *args, **kwargs):
+        # Consumed from NotificationSettingSerializer.update() so reapplying an
+        # already-set global preference resyncs child organization settings.
+        explicit_global_update_fields = set(
+            getattr(self, "_explicit_global_update_fields", ()) or ()
+        )
+        if hasattr(self, "_explicit_global_update_fields"):
+            delattr(self, "_explicit_global_update_fields")
         self._global = (
             True if self.organization_id is None and self.type is None else None
         )
@@ -481,21 +488,29 @@ class AbstractNotificationSetting(UUIDModel):
                     )
                     updates = {}
 
-                    if self.web != previous_state.web:
+                    if (
+                        self.web != previous_state.web
+                        or "web" in explicit_global_update_fields
+                    ):
                         updates["web"] = None if self.web is True else self.web
 
                     # If global web notifications are disabled, then disable email notifications as well
                     if self.web is False:
                         updates["email"] = False
                     # Update email notifications only if it's different from the previous state
+                    # or explicitly provided via the API serializer.
                     # Otherwise, it would overwrite the email notification settings for specific
                     # setting that were enabled by the user after disabling global email notifications
-                    elif self.email != previous_state.email:
+                    elif (
+                        self.email != previous_state.email
+                        or "email" in explicit_global_update_fields
+                    ):
                         updates["email"] = None if self.email is True else self.email
 
-                    self.user.notificationsetting_set.exclude(pk=self.pk).update(
-                        **updates
-                    )
+                    if updates:
+                        self.user.notificationsetting_set.exclude(pk=self.pk).update(
+                            **updates
+                        )
                 except self.__class__.DoesNotExist:
                     # Handle case when the object is being created
                     pass
