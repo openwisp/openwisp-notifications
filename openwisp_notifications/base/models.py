@@ -40,6 +40,9 @@ from .notifications import AbstractNotification as BaseNotification
 logger = logging.getLogger(__name__)
 
 
+_SENTINEL = object()
+
+
 @contextmanager
 def notification_render_attributes(obj, **attrs):
     """
@@ -60,6 +63,7 @@ def notification_render_attributes(obj, **attrs):
     }
     defaults.update(attrs)
 
+    previous_attrs = {attr: getattr(obj, attr, _SENTINEL) for attr in defaults}
     for target_attr, source_attr in defaults.items():
         setattr(obj, target_attr, getattr(obj, source_attr))
 
@@ -71,11 +75,23 @@ def notification_render_attributes(obj, **attrs):
     setattr(obj, "actor", obj._related_object("actor"))
     setattr(obj, "action_object", obj._related_object("action_object"))
     setattr(obj, "target", obj._related_object("target"))
+    original_verb = obj.verb
+    if obj.verb is None:
+        try:
+            obj.verb = obj.get_verb()
+        except NotificationRenderException:
+            pass
 
-    yield obj
-
-    for attr in defaults.keys():
-        delattr(obj, attr)
+    try:
+        yield obj
+    finally:
+        obj.verb = original_verb
+        for attr, previous_value in previous_attrs.items():
+            if previous_value is _SENTINEL:
+                if hasattr(obj, attr):
+                    delattr(obj, attr)
+            else:
+                setattr(obj, attr, previous_value)
 
 
 class AbstractNotification(UUIDModel, BaseNotification):
@@ -268,14 +284,21 @@ class AbstractNotification(UUIDModel, BaseNotification):
             )
         return mark_safe(markdown(md_text))
 
+    def get_verb(self):
+        if self.verb is not None:
+            return self.verb
+        config = get_notification_configuration(self.type)
+        return config.get("verb")
+
     @cached_property
     def email_subject(self):
         try:
-            config = get_notification_configuration(self.type)
-            data = self.data or {}
-            return config["email_subject"].format(
-                site=Site.objects.get_current(), notification=self, **data
-            )
+            with notification_render_attributes(self):
+                config = get_notification_configuration(self.type)
+                data = self.data or {}
+                return config["email_subject"].format(
+                    site=Site.objects.get_current(), notification=self, **data
+                )
         except (AttributeError, KeyError, NotificationRenderException) as exception:
             self._invalid_notification(
                 self.pk,
