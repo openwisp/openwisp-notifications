@@ -509,6 +509,12 @@ class TestAdminMedia(BaseTestAdmin):
         else:
             original_js = original_css = None
         try:
+            # django-admin-autocomplete-filter stores the merged media on
+            # UserAdmin.Media whenever a changelist with autocomplete filters
+            # is rendered, so earlier tests can leave scripts there that hide
+            # the conflict expected below. Start from an empty Media class;
+            # the original one is restored in the finally block.
+            UserAdmin.Media = type("Media", (), {})
             _add_object_notification_widget()
             response = self.client.get(
                 reverse(
