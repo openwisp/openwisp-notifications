@@ -288,6 +288,17 @@ function getAbsoluteUrl(url) {
     });
   }
 
+  function showPreferenceError(response) {
+    if (response.status === 404) {
+      showToast(
+        "error",
+        gettext("Settings are no longer available. Refresh the page and try again."),
+      );
+      return;
+    }
+    showToast("error", gettext("Something went wrong. Please try again."));
+  }
+
   function initializeEventListeners(userId) {
     // Toggle organization content visibility
     $(document).on("click", ".toggle-header", function () {
@@ -369,9 +380,9 @@ function getAbsoluteUrl(url) {
         success: function () {
           showToast("success", gettext("Settings updated successfully."));
         },
-        error: function () {
+        error: function (response) {
           // Rollback changes in case of error
-          showToast("error", gettext("Something went wrong. Please try again."));
+          showPreferenceError(response);
           $(
             `.web-checkbox[data-organization-id="${organizationId}"][data-pk="${settingId}"]`,
           ).prop("checked", previousWebChecked);
@@ -482,8 +493,8 @@ function getAbsoluteUrl(url) {
         success: function () {
           showToast("success", gettext("Organization settings updated successfully."));
         },
-        error: function () {
-          showToast("error", gettext("Something went wrong. Please try again."));
+        error: function (response) {
+          showPreferenceError(response);
           $(`.org-toggle[data-organization-id="${orgId}"][data-column="web"]`).prop(
             "checked",
             previousOrgWebChecked,

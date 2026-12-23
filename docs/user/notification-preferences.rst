@@ -103,6 +103,11 @@ Key points:
 - Organization settings override global defaults defined in Django
   settings (see :ref:`openwisp_notifications_web_enabled` and
   :ref:`openwisp_notifications_email_enabled`).
+- Preferences of disabled organizations are hidden from the preferences
+  page and API. Global preference changes and the one-click email
+  unsubscribe link apply to every organization, including disabled ones,
+  so the user's choice remains effective when an organization is
+  re-enabled.
 
 .. _notifications_silencing:
 
