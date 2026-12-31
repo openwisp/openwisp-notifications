@@ -2,6 +2,7 @@ import copy
 import uuid
 from unittest.mock import patch
 
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -311,6 +312,62 @@ class TestAdmin(BaseTestAdmin):
         with self.subTest("Tag returns True without target user"):
             self.assertTrue(has_notification_setting_permission(requester))
 
+    def test_user_delete_detaches_notifications(self):
+        """Check that the admin does not delete thousands of notifications in the request.
+
+        Regression test for https://github.com/openwisp/openwisp-notifications/issues/537.
+        """
+        for user_count in (1, 2):
+            with self.subTest(user_count=user_count):
+                users = [
+                    self._create_user(
+                        username=f"user-{user_count}-{i}",
+                        email=f"user-{user_count}-{i}@test.com",
+                    )
+                    for i in range(user_count)
+                ]
+                user_ids = [user.pk for user in users]
+                notifications = Notification.objects.bulk_create(
+                    [
+                        Notification(
+                            actor=self.admin,
+                            recipient=user,
+                            type="generic_message",
+                            verb="Test",
+                        )
+                        for user in users
+                        for _ in range(4001)
+                    ]
+                )
+                if user_count == 1:
+                    url = reverse(
+                        f"admin:{self.users_app_label}_user_delete", args=user_ids
+                    )
+                    confirmation = self.client.get(url)
+                    post_data = {}
+                else:
+                    url = reverse(f"admin:{self.users_app_label}_user_changelist")
+                    post_data = {
+                        "action": "delete_selected_overridden",
+                        ACTION_CHECKBOX_NAME: user_ids,
+                    }
+                    confirmation = self.client.post(url, post_data)
+                self.assertEqual(confirmation.status_code, 200)
+                self.assertNotIn(
+                    str(Notification._meta.verbose_name_plural),
+                    dict(confirmation.context["model_count"]),
+                )
+                response = self.client.post(url, {**post_data, "post": "yes"})
+                self.assertEqual(response.status_code, 302)
+                self.assertFalse(User.objects.filter(pk__in=user_ids).exists())
+                self.assertEqual(
+                    Notification.objects.filter(
+                        pk__in=[notification.pk for notification in notifications],
+                        recipient__isnull=True,
+                    ).count(),
+                    len(notifications),
+                )
+
 
 class TestOrganizationNotificationsSettingsAdmin(BaseTestAdmin):
     app_label = "openwisp_notifications"
@@ -362,17 +419,27 @@ class TestOrganizationNotificationsSettingsAdmin(BaseTestAdmin):
                 '<select name="notification_settings-0-email"',
             )
             self.assertContains(
-                response,
-                "<label>Web notifications enabled:</label>"
-                '<div class="readonly"><img src="/static/admin/img/icon-yes.svg" alt="True"></div>',
-                html=True,
+                response, "<label>Web notifications enabled:</label>", html=True
             )
             self.assertContains(
-                response,
-                "<label>Email notifications enabled:</label>"
-                '<div class="readonly"><img src="/static/admin/img/icon-yes.svg" alt="True"></div>',
-                html=True,
+                response, "<label>Email notifications enabled:</label>", html=True
             )
+            inline_admin_form = next(
+                form
+                for inline in response.context["inline_admin_formsets"]
+                if inline.formset.prefix == "notification_settings"
+                for form in inline
+            )
+            readonly_fields = {
+                field.field["name"]: field.contents()
+                for fieldset in inline_admin_form
+                for line in fieldset
+                for field in line
+                if field.is_readonly
+            }
+            icon = '<img src="/static/admin/img/icon-yes.svg" alt="True">'
+            self.assertEqual(readonly_fields.get("web"), icon)
+            self.assertEqual(readonly_fields.get("email"), icon)
 
         with self.subTest("Administrator has change permissions"):
             admin = self._create_administrator(organizations=[org])
