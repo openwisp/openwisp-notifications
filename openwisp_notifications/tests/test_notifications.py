@@ -26,6 +26,7 @@ from freezegun import freeze_time
 
 from openwisp_notifications import settings as app_settings
 from openwisp_notifications import tasks, utils
+from openwisp_notifications.base.models import notification_render_attributes
 from openwisp_notifications.exceptions import NotificationRenderException
 from openwisp_notifications.handlers import (
     notify_handler,
@@ -772,8 +773,7 @@ class TestNotifications(
                 "email_subject": "[{site.name}] {notification.message}",
             }
             register_notification_type("subject_nested", subject_nested_type)
-            notify.send(sender=self.admin, type="subject_nested")
-            n = notification_queryset.first()
+            [(_, [n])] = notify.send(sender=self.admin, type="subject_nested")
             self.assertEqual(
                 n.email_subject,
                 "[example.com] <p>nested subject verb by admin</p>",
@@ -790,14 +790,103 @@ class TestNotifications(
                 "email_subject": "[{site.name}] {notification.verb}",
             }
             register_notification_type("message_nested", message_nested_type)
-            notify.send(sender=self.admin, type="message_nested")
-            n = notification_queryset.first()
+            [(_, [n])] = notify.send(sender=self.admin, type="message_nested")
             self.assertEqual(
                 n.message,
                 "<p>Subject: [example.com] nested message verb</p>",
             )
             self.assertFalse(hasattr(n, "actor_link"))
             self.assertIsNone(n.verb)
+
+        with self.subTest("nested restoration on error with existing and None aliases"):
+            error_type = {
+                "verbose_name": "Nested Error Type",
+                "level": "info",
+                "verb": "nested error verb",
+                "message": "{notification.verb}",
+                "email_subject": "[{site.name}] {notification.verb}",
+            }
+            register_notification_type("error_nested", error_type)
+            [(_, [n])] = notify.send(
+                sender=self.admin, target=self.admin, type="error_nested"
+            )
+            n.actor_link = "https://initial-actor.example.com"
+            n.action_link = None
+            self.assertFalse(hasattr(n, "target_link"))
+            self.assertIsNone(n.verb)
+
+            with self.assertRaisesRegex(RuntimeError, "outer failure"):
+                with notification_render_attributes(n):
+                    outer_actor_link = n.actor_link
+                    outer_action_link = n.action_link
+                    outer_target_link = n.target_link
+                    self.assertEqual(n.verb, "nested error verb")
+                    with self.assertRaisesRegex(RuntimeError, "inner failure"):
+                        with notification_render_attributes(
+                            n, target_link="redirect_view_url"
+                        ):
+                            self.assertEqual(n.target_link, n.redirect_view_url)
+                            self.assertEqual(n.verb, "nested error verb")
+                            raise RuntimeError("inner failure")
+                    self.assertEqual(n.actor_link, outer_actor_link)
+                    self.assertEqual(n.action_link, outer_action_link)
+                    self.assertEqual(n.target_link, outer_target_link)
+                    self.assertEqual(n.verb, "nested error verb")
+                    raise RuntimeError("outer failure")
+
+            self.assertEqual(n.actor_link, "https://initial-actor.example.com")
+            self.assertTrue(hasattr(n, "action_link"))
+            self.assertIsNone(n.action_link)
+            self.assertFalse(hasattr(n, "target_link"))
+            self.assertIsNone(n.verb)
+
+    @mock_notification_types
+    def test_link_callback_receives_verb(self):
+        register_notification_type(
+            "verb_link",
+            {
+                "level": "info",
+                "verb": "Updated",
+                "message": "[target]({notification.target_link})",
+                "email_subject": "Subject",
+                "email_notification": False,
+                "target_link": "example.callback",
+            },
+        )
+
+        def link(notification, field, absolute_url=True):
+            return f"https://example.com/{notification.verb.lower()}"
+
+        with patch(
+            "openwisp_notifications.base.models.import_string", return_value=link
+        ):
+            [(_, [n])] = notify.send(
+                sender=self.admin, target=self.admin, type="verb_link"
+            )
+            n = Notification.objects.get(pk=n.pk)
+            self.assertIn("https://example.com/updated", n.message)
+            self.assertEqual(n.target_url, "https://example.com/updated")
+            self.assertIsNone(n.verb)
+
+    @mock_notification_types
+    def test_email_subject_skips_eager_relation_lookups(self):
+        register_notification_type(
+            "verb_only_subject",
+            {
+                "level": "info",
+                "verb": "Updated",
+                "message": "{notification.verb}",
+                "email_subject": "[{site.name}] {notification.verb}",
+                "email_notification": False,
+            },
+        )
+        [(_, [n])] = notify.send(
+            sender=self.admin, target=self.admin, type="verb_only_subject"
+        )
+        with patch.object(n, "_related_object") as mocked_related:
+            self.assertEqual(n.email_subject, "[example.com] Updated")
+        mocked_related.assert_not_called()
+        self.assertIsNone(n.verb)
 
     def test_notification_email(self):
         self._create_operator()
