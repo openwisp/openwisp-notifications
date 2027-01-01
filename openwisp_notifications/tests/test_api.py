@@ -904,6 +904,97 @@ class TestNotificationApi(
             self.assertIsNone(org_setting.web)
             self.assertTrue(org_setting.web_notification)
 
+    def test_dual_field_global_notification_setting_payload(self):
+        self.client.force_login(self.admin)
+        global_setting = NotificationSetting.objects.get(
+            user=self.admin, organization__isnull=True, type__isnull=True
+        )
+        org_setting = NotificationSetting.objects.get(
+            user=self.admin, organization=self._get_org(), type="default"
+        )
+        global_url = self._get_path(
+            "user_notification_setting", self.admin.pk, global_setting.pk
+        )
+        org_url = self._get_path(
+            "user_notification_setting", self.admin.pk, org_setting.pk
+        )
+
+        # Single-field web update should not overwrite an org-level email override.
+        response = self.client.patch(
+            org_url, {"email": False}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+        response = self.client.patch(
+            global_url, {"web": True}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+        org_setting.refresh_from_db()
+        self.assertIsNone(org_setting.web)
+        self.assertFalse(org_setting.email)
+        self.assertFalse(org_setting.email_notification)
+
+        # Dual-field payload resets both channels when explicitly submitted.
+        response = self.client.patch(
+            global_url, {"web": True, "email": True}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+        org_setting.refresh_from_db()
+        self.assertIsNone(org_setting.web)
+        self.assertIsNone(org_setting.email)
+        self.assertTrue(org_setting.web_notification)
+        self.assertTrue(org_setting.email_notification)
+
+        # Dual-field disable disables both channels.
+        response = self.client.patch(
+            global_url, {"web": False, "email": False}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+        org_setting.refresh_from_db()
+        self.assertFalse(org_setting.web)
+        self.assertFalse(org_setting.email)
+
+    def test_reapply_global_setting_preserves_other_org_preferences(self):
+        org = self._get_org()
+        other_org = self._create_org(name="other_org", slug="other-org")
+        target = self._create_administrator(
+            organizations=[org, other_org], username="target", email="target@test.com"
+        )
+        manager = self._create_administrator(
+            organizations=[org], username="manager", email="manager@test.com"
+        )
+        global_setting = NotificationSetting.objects.get(
+            user=target, organization__isnull=True, type__isnull=True
+        )
+        other_setting = NotificationSetting.objects.get(
+            user=target, organization=other_org, type="default"
+        )
+        global_url = self._get_path(
+            "user_notification_setting", target.pk, global_setting.pk
+        )
+        other_url = self._get_path(
+            "user_notification_setting", target.pk, other_setting.pk
+        )
+        self.client.force_login(target)
+        response = self.client.patch(
+            global_url, {"email": False}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+        response = self.client.patch(
+            other_url, {"email": True}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+        other_setting.refresh_from_db()
+        self.assertTrue(other_setting.email_notification)
+
+        self.client.force_login(manager)
+        self.assertEqual(self.client.get(other_url).status_code, 404)
+        response = self.client.patch(
+            global_url, {"email": False}, content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 403)
+        other_setting.refresh_from_db()
+        self.assertTrue(other_setting.email_notification)
+
     def test_disallowed_change_types_absent_in_notification_setting_api(self):
         with self.subTest("disallowed type setting not present in list"):
             path = self._get_path("notification_setting_list")
