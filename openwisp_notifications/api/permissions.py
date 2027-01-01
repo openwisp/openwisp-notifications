@@ -79,4 +79,6 @@ class PreferencesPermission(BasePermission):
         # modify another user's global setting without risking cross-org changes.
         if obj.organization_id is None:
             return False
-        return obj.organization_id in request.user.organizations_managed
+        return str(obj.organization_id) in {
+            str(org_id) for org_id in request.user.organizations_managed
+        }

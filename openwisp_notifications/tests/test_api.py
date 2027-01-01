@@ -962,6 +962,7 @@ class TestNotificationApi(
         manager = self._create_administrator(
             organizations=[org], username="manager", email="manager@test.com"
         )
+        manager.user_permissions.add(get_notification_setting_permission("change"))
         global_setting = NotificationSetting.objects.get(
             user=target, organization__isnull=True, type__isnull=True
         )
