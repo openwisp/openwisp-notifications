@@ -883,6 +883,7 @@ class TestNotifications(
         [(_, [n])] = notify.send(
             sender=self.admin, target=self.admin, type="verb_only_subject"
         )
+        n = Notification.objects.get(pk=n.pk)
         with patch.object(n, "_related_object") as mocked_related:
             self.assertEqual(n.email_subject, "[example.com] Updated")
         mocked_related.assert_not_called()
