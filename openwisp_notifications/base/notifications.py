@@ -31,9 +31,11 @@ class AbstractNotification(models.Model):
         _("level"), choices=LEVELS, default=LEVELS.info, max_length=20
     )
 
+    # Detach on user deletion so Celery can remove the rows after commit.
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
         related_name="notifications",
         verbose_name=_("recipient"),
         blank=False,

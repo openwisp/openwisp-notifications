@@ -5,6 +5,7 @@ from celery import shared_task
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import router
 from django.db.models import Q
 from django.db.utils import OperationalError
 from django.utils import timezone
@@ -69,11 +70,11 @@ def delete_notification(notification_id):
 
 
 @shared_task
-def delete_old_notifications(days):
-    """
-    Delete notifications having 'timestamp' more than "days" days.
-    """
-    Notification.objects.filter(
+def delete_old_notifications(days, using=None):
+    """Delete old and detached notifications on the scheduled or routed database."""
+    using = using or router.db_for_write(Notification)
+    delete_detached_notifications(using)
+    Notification.objects.using(using).filter(
         timestamp__lte=timezone.now() - timedelta(days=days)
     ).delete()
 
@@ -307,7 +308,7 @@ def send_batched_email_notifications(user_id):
         return
 
     unsent_notifications_query = Notification.objects.filter(
-        unread=True, id__in=batched_notifications
+        recipient=user, unread=True, id__in=batched_notifications
     ).order_by("-timestamp")
     notifications_count = unsent_notifications_query.count()
     if notifications_count == 0:
@@ -324,3 +325,17 @@ def send_batched_email_notifications(user_id):
 
     unsent_notifications_query.update(emailed=True)
     Notification.set_last_email_sent_time_for_user(user)
+
+
+@shared_task
+def delete_detached_notifications(using=None):
+    """Remove notifications detached by committed user deletions."""
+    using = using or router.db_for_write(Notification)
+    detached = Notification.objects.using(using).filter(recipient__isnull=True)
+    batch_size = 500
+    # Budget for the initial backlog so new detachments cannot prolong this run.
+    for _batch in range(0, detached.count(), batch_size):
+        pks = list(detached.order_by("pk").values_list("pk", flat=True)[:batch_size])
+        if not pks:
+            return
+        detached.filter(pk__in=pks).delete()

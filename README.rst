@@ -9,25 +9,17 @@ OpenWISP Notifications
     :target: https://coveralls.io/github/openwisp/openwisp-notifications?branch=master
     :alt: Test Coverage
 
-.. image:: https://img.shields.io/librariesio/github/openwisp/openwisp-notifications
-    :target: https://libraries.io/github/openwisp/openwisp-notifications#repository_dependencies
-    :alt: Dependency monitoring
-
 .. image:: https://img.shields.io/gitter/room/nwjs/nw.js.svg
     :target: https://gitter.im/openwisp/general
     :alt: chat
 
 .. image:: https://badge.fury.io/py/openwisp-notifications.svg
-    :target: http://badge.fury.io/py/openwisp-notifications
+    :target: https://pypi.org/project/openwisp-notifications/
     :alt: Pypi Version
 
 .. image:: https://pepy.tech/badge/openwisp-notifications
     :target: https://pepy.tech/project/openwisp-notifications
     :alt: downloads
-
-.. image:: https://img.shields.io/badge/code%20style-black-000000.svg
-    :target: https://pypi.org/project/black/
-    :alt: code style: black
 
 ----
 
