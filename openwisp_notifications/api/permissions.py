@@ -69,3 +69,16 @@ class PreferencesPermission(BasePermission):
         return self._has_required_perm(request) and self._can_access_target_user(
             request, view
         )
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in SAFE_METHODS:
+            return True
+        if request.user.is_superuser or obj.user_id == request.user.id:
+            return True
+        # Global settings apply across all organizations; non-superusers cannot
+        # modify another user's global setting without risking cross-org changes.
+        if obj.organization_id is None:
+            return False
+        return str(obj.organization_id) in {
+            str(org_id) for org_id in request.user.organizations_managed
+        }

@@ -713,10 +713,19 @@ function getAbsoluteUrl(url) {
             .change();
         }
 
-        var data = JSON.stringify({
-          web: isGlobalWebChecked,
-          email: isGlobalEmailChecked,
-        });
+        var payload = {};
+        if (dropdownType === "web") {
+          payload.web = isGlobalWebChecked;
+          if (!isGlobalWebChecked) {
+            payload.email = isGlobalEmailChecked;
+          }
+        } else if (dropdownType === "email") {
+          payload.email = isGlobalEmailChecked;
+          if (isGlobalEmailChecked) {
+            payload.web = isGlobalWebChecked;
+          }
+        }
+        var data = JSON.stringify(payload);
 
         $(".module").each(function () {
           const organizationId = $(this).find(".org-toggle").data("organization-id");
