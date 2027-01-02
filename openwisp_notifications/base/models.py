@@ -40,6 +40,23 @@ from .notifications import AbstractNotification as BaseNotification
 logger = logging.getLogger(__name__)
 
 
+_SENTINEL = object()
+
+
+@contextmanager
+def _resolve_verb(obj):
+    original_verb = obj.verb
+    if obj.verb is None:
+        try:
+            obj.verb = obj.get_verb()
+        except NotificationRenderException:
+            pass
+    try:
+        yield obj
+    finally:
+        obj.verb = original_verb
+
+
 @contextmanager
 def notification_render_attributes(obj, **attrs):
     """
@@ -60,22 +77,28 @@ def notification_render_attributes(obj, **attrs):
     }
     defaults.update(attrs)
 
-    for target_attr, source_attr in defaults.items():
-        setattr(obj, target_attr, getattr(obj, source_attr))
+    previous_attrs = {attr: getattr(obj, attr, _SENTINEL) for attr in defaults}
+    with _resolve_verb(obj):
+        try:
+            for target_attr, source_attr in defaults.items():
+                setattr(obj, target_attr, getattr(obj, source_attr))
 
-    # In Django 5.1+, GenericForeignKey fields defined in parent models can no longer
-    # be overridden in child models (https://code.djangoproject.com/ticket/36295).
-    # To avoid multiple database queries, we explicitly set these attributes here
-    # using our cached _related_object method instead of relying on the default
-    # GenericForeignKey accessor which would bypass our caching mechanism.
-    setattr(obj, "actor", obj._related_object("actor"))
-    setattr(obj, "action_object", obj._related_object("action_object"))
-    setattr(obj, "target", obj._related_object("target"))
-
-    yield obj
-
-    for attr in defaults.keys():
-        delattr(obj, attr)
+            # In Django 5.1+, GenericForeignKey fields defined in parent models can no longer
+            # be overridden in child models (https://code.djangoproject.com/ticket/36295).
+            # To avoid multiple database queries, we explicitly set these attributes here
+            # using our cached _related_object method instead of relying on the default
+            # GenericForeignKey accessor which would bypass our caching mechanism.
+            setattr(obj, "actor", obj._related_object("actor"))
+            setattr(obj, "action_object", obj._related_object("action_object"))
+            setattr(obj, "target", obj._related_object("target"))
+            yield obj
+        finally:
+            for attr, previous_value in previous_attrs.items():
+                if previous_value is _SENTINEL:
+                    if hasattr(obj, attr):
+                        delattr(obj, attr)
+                else:
+                    setattr(obj, attr, previous_value)
 
 
 class AbstractNotification(UUIDModel, BaseNotification):
@@ -210,9 +233,10 @@ class AbstractNotification(UUIDModel, BaseNotification):
         if url:
             try:
                 url_callable = import_string(url)
-                return url_callable(self, field=field, absolute_url=True)
             except ImportError:
                 return url
+            with _resolve_verb(self):
+                return url_callable(self, field=field, absolute_url=True)
         return _get_object_link(obj=self._related_object(field), absolute_url=True)
 
     @property
@@ -268,14 +292,21 @@ class AbstractNotification(UUIDModel, BaseNotification):
             )
         return mark_safe(markdown(md_text))
 
+    def get_verb(self):
+        if self.verb is not None:
+            return self.verb
+        config = get_notification_configuration(self.type)
+        return config.get("verb")
+
     @cached_property
     def email_subject(self):
         try:
-            config = get_notification_configuration(self.type)
-            data = self.data or {}
-            return config["email_subject"].format(
-                site=Site.objects.get_current(), notification=self, **data
-            )
+            with _resolve_verb(self):
+                config = get_notification_configuration(self.type)
+                data = self.data or {}
+                return config["email_subject"].format(
+                    site=Site.objects.get_current(), notification=self, **data
+                )
         except (AttributeError, KeyError, NotificationRenderException) as exception:
             self._invalid_notification(
                 self.pk,
